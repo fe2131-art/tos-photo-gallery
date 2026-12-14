@@ -1,0 +1,76 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Photo Gallery 1.6.1 is a self-hosted photo gallery: folders
+    # on disk are albums, thumbnails are generated on the fly, and
+    # favourites, EXIF data, video playback and a map of photo
+    # locations are built in. No database is needed: the cache DB
+    # lives in the thumbs folder and favourites are saved as files
+    # inside the photos folder.
+    # Packaged unmodified from the upstream author's official
+    # Docker Hub image rigon/photo-gallery:1.6.1, version-pinned
+    # for amd64 and arm64 (verified from the Docker Hub API), not
+    # latest and not a nightly snapshot. The image is from
+    # 2025-02-11 (Go 1.18 / Alpine 3.17 base) and has not been
+    # updated since; use it on a trusted LAN only.
+    # One container; all state lives in the two app data folders
+    # below, so no external database or service is needed.
+    # Licence: AGPL-3.0 (upstream LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); Photo Gallery is a project of Rigon
+    # and contributors. This package is not affiliated with or
+    # endorsed by the upstream author.
+    # The image declares no USER and runs as root by default, so
+    # this package runs it as unprivileged uid/gid 1000. The
+    # server only reads its own files under /app and writes the
+    # cache DB and thumbnails into /thumbs and favourites into
+    # /photos, both mounted from the app data folder, and listens
+    # on the unprivileged port 3080, so no root is needed.
+    image: rigon/photo-gallery:1.6.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    user: "1000:1000"
+    # The image entrypoint is ./photo-gallery --host 0.0.0.0, so
+    # this command replaces the default CMD only. -r recreates
+    # the cache DB on start (upstream default). --disable-webdav
+    # turns off the WebDAV endpoint that upstream ships on the
+    # same port with no authentication: with no login at all,
+    # WebDAV would let anyone on the network upload, move and
+    # delete files in the photo collection. The single collection
+    # is named Photos and points at the mounted folders below.
+    command: ["-r", "--disable-webdav", "-c", "name=Photos,path=/photos,thumbs=/thumbs"]
+    # Two mounts, both inside the one app data folder: photos
+    # holds the collection (put your photo folders here; the app
+    # also saves favourites as files inside it) and thumbs holds
+    # generated thumbnails and the cache DB. Deleting the app
+    # data folder deletes the photos, thumbnails and cache
+    # together, so keep a private backup of your photos.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/photos:/photos
+      - /Volume1/DockerAppData/__APP_ID__/thumbs:/thumbs
+    # Web UI: http://<NAS>:19110/ (3080 inside the container).
+    # No other port is published.
+    # Authentication, verified from the upstream source: the app
+    # has no login, no accounts and no default password, and the
+    # upstream feature list marks authentication as not
+    # implemented; anyone who can reach the port can view the
+    # photos and save favourites. Keep port 19110 on your trusted
+    # LAN only and never forward it to the internet: the
+    # connection is unencrypted HTTP.
+    ports:
+      - "19110:3080"
+    # Healthcheck: the alpine image ships busybox wget, so probe
+    # the upstream /api/health endpoint on loopback (returns
+    # {"ok": true} once the server is up). First start runs a
+    # quick scan of the collection, hence the start period.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3080/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 19110
+    protocol: http
